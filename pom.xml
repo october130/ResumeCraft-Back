@@ -32,12 +32,7 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- 与公司环境保持一致，使用 Nacos 2.x 客户端；覆盖 Spring Cloud Alibaba 默认的 3.x -->
-            <dependency>
-                <groupId>com.alibaba.nacos</groupId>
-                <artifactId>nacos-client</artifactId>
-                <version>2.4.3</version>
-            </dependency>
+            <!-- Nacos 客户端版本由 Spring Cloud Alibaba BOM 管理（3.0.3） -->
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>
