@@ -8,7 +8,7 @@ import com.example.myself_resume_analyzer.interview.entity.Answer;
 import com.example.myself_resume_analyzer.interview.entity.Session;
 import com.example.myself_resume_analyzer.interview.mapper.AnswerMapper;
 import com.example.myself_resume_analyzer.interview.mapper.SessionMapper;
-import com.example.myself_resume_analyzer.interview.service.InterviewAsyncService;
+import com.example.myself_resume_analyzer.interview.service.impl.InterviewEvaluationStreamProducer;
 import com.example.myself_resume_analyzer.interview.service.QuestionService;
 import com.example.myself_resume_analyzer.interview.service.SessionService;
 import com.example.myself_resume_analyzer.interview.vo.*;
@@ -45,7 +45,7 @@ public class SessionServiceImpl implements SessionService {
     @Resource
     private ObjectMapper objectMapper;
     @Resource
-    private InterviewAsyncService interviewAsyncService;
+    private InterviewEvaluationStreamProducer evaluationStreamProducer;
     @Resource
     private RedissonClient redissonClient;
     @Override
@@ -160,6 +160,7 @@ public class SessionServiceImpl implements SessionService {
 
                 // 判断是否全部答完
                 boolean hasNext = currentIndex + 1 < session.getTotalQuestions();
+                boolean shouldEvaluate = false;
                 QuestionVO nextQuestion = null;
                 if (hasNext) {
                     JsonNode nextQ = questions.get(currentIndex + 1);
@@ -171,10 +172,15 @@ public class SessionServiceImpl implements SessionService {
                 } else {
                     session.setStatus("COMPLETED");
                     session.setCompletedAt(LocalDateTime.now());
-                    interviewAsyncService.evaluateAsync(session.getSessionId());
+                    shouldEvaluate = true;
                 }
 
                 interviewSessionMapper.updateById(session);
+
+                // 先落库再投递，避免消费者读到未提交的会话状态
+                if (shouldEvaluate) {
+                    evaluationStreamProducer.sendEvaluationTask(session.getSessionId());
+                }
 
                 // 同步更新 Redis 缓存
                 try {

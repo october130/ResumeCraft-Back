@@ -5,7 +5,7 @@ import com.example.myself_resume_analyzer.interview.entity.Answer;
 import com.example.myself_resume_analyzer.interview.entity.Session;
 import com.example.myself_resume_analyzer.interview.mapper.AnswerMapper;
 import com.example.myself_resume_analyzer.interview.mapper.SessionMapper;
-import com.example.myself_resume_analyzer.interview.service.InterviewAsyncService;
+import com.example.myself_resume_analyzer.interview.service.InterviewEvaluationStreamService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -19,7 +19,7 @@ import java.util.List;
 
 @Slf4j
 @Service
-public class InterviewAsyncServiceImpl implements InterviewAsyncService {
+public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluationStreamService {
 
     @Resource
     private SessionMapper interviewSessionMapper;
@@ -34,8 +34,8 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
     private ObjectMapper objectMapper;
 
     @Override
-    public void evaluateAsync(String sessionId) {
-        log.info("开始异步评估面试, sessionId={}", sessionId);
+    public void evaluate(String sessionId) {
+        log.info("开始评估面试（Redis Stream 消费）, sessionId={}", sessionId);
 
         // 1. 查 session
         Session session = interviewSessionMapper.selectOne(

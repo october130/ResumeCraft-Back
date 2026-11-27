@@ -24,16 +24,5 @@ public class AsyncConfig {
         return executor;
 
     }
-    @Bean//单开一个线程池用来评估面试题
-    public Executor interviewExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(5);
-        executor.setQueueCapacity(10);
-        executor.setThreadNamePrefix("interview-eval-");
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
-        executor.initialize();//初始化
-        return executor;
-    }
 
 }
