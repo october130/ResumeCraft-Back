@@ -4,6 +4,15 @@ server:
 spring:
   application:
     name: Myself_resume_analyzer
+  # Nacos 仅作为配置中心；optional 表示 Nacos 不可用时回退本地配置
+  config:
+    import: "optional:nacos:${spring.application.name}.yml?group=DEFAULT_GROUP&refreshEnabled=true"
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      config:
+        file-extension: yml
+        namespace: ${NACOS_NAMESPACE:public}
   datasource:
     url: jdbc:mysql://localhost:3306/resume_analyzer?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
     username: root
