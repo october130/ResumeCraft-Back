@@ -371,7 +371,7 @@ resumeService.parseResumeAsync(resumeId);
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/october130/ResumeCraft.git
+git clone https://github.com/october130/ResumeCraft-Back.git
 cd ResumeCraft
 
 # 2. 创建数据库
@@ -478,7 +478,7 @@ MIT License
 
 <div align="center">
 
-**作者**：October130 | **GitHub**：[ResumeCraft](https://github.com/october130/ResumeCraft)
+**作者**：October130 | **GitHub**：[ResumeCraft-Back](https://github.com/october130/ResumeCraft-Back)
 
 如果这个项目对你有帮助，请给一个 Star 支持！
 
