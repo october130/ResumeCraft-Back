@@ -365,7 +365,7 @@ resumeService.parseResumeAsync(resumeId);
 - JDK 21+
 - MySQL 8.x
 - Redis 7.x
-- Node.js 18+（前端）
+- Node.js 18+（前端，独立仓库）
 
 ### 后端启动
 
@@ -377,8 +377,8 @@ cd ResumeCraft
 # 2. 创建数据库
 mysql -u root -p -e "CREATE DATABASE resume_analyzer CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 
-# 3. 执行建表 SQL
-mysql -u root -p resume_analyzer < sql/interview_tables.sql
+# 3. 执行建表 SQL（按 sql/ 目录下的顺序执行）
+mysql -u root -p resume_analyzer < src/main/resources/sql/interview_tables.sql
 
 # 4. 配置环境变量（可选）
 export JWT_SECRET=你的JWT密钥
@@ -395,13 +395,16 @@ mvn spring-boot:run
 
 ### 前端启动
 
+前端已拆分到独立仓库：[ResumeCraft-Front](https://github.com/october130/ResumeCraft-Front)
+
 ```bash
-cd frontend
+git clone https://github.com/october130/ResumeCraft-Front.git
+cd ResumeCraft-Front
 npm install
 npm run dev
 ```
 
-前端运行在 `http://localhost:5173`，自动代理 `/api` 请求到后端。
+前端运行在 `http://localhost:5173`，通过 Vite 代理 `/api` 请求到后端 `http://localhost:8081`。
 
 ---
 
@@ -450,15 +453,9 @@ ResumeCraft/
 │   │   └── questions/                 # 面试题库（初/中/高级）
 │   ├── prompts/                       # AI Prompt 模板
 │   └── sql/                           # 建表 SQL
-└── frontend/                          # 前端项目
-    ├── src/
-    │   ├── api/                       # API 封装
-    │   ├── components/                # 公共组件（雷达图/环形图）
-    │   ├── views/                     # 页面（12 个）
-    │   ├── router/                    # 路由
-    │   └── store/                     # 状态管理
-    └── package.json
 ```
+
+前端已拆分到独立仓库：[ResumeCraft-Front](https://github.com/october130/ResumeCraft-Front)
 
 ---
 
