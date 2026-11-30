@@ -44,7 +44,7 @@ public class JwTUtils {
      * @param username 用户名，存入token的claim中
      * @return 生成的token字符串
      */
-    public String generateToken(Long userId, String username) {
+    public String generateToken(Long userId, String username, String sessionId, String deviceId) {
         Date now = new Date();
         Date expireDate = new Date(now.getTime() + expiration);
 
@@ -52,7 +52,10 @@ public class JwTUtils {
                 .subject(String.valueOf(userId))       // subject存用户ID
                 .issuedAt(now)                          // 签发时间
                 .expiration(expireDate)                 // 过期时间
-                .signWith(getSigningKey())              // 签名（HS256）
+                .claim("username",username)
+                .claim("sid",sessionId)
+                .claim("deviceId",deviceId)
+                .signWith(getSigningKey())// 签名（HS256）
                 .compact();
     }
 
@@ -106,5 +109,13 @@ public class JwTUtils {
             // token解析失败（过期、签名错误、格式错误等）
             return false;
         }
+    }
+
+    public String getSessionIdFromToken(String token) {
+        return parseToken(token).get("sid", String.class);
+    }
+
+    public String getDeviceIdFromToken(String token) {
+        return parseToken(token).get("deviceId", String.class);
     }
 }

@@ -27,6 +27,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
                         "/api/user/login",
+                        "/api/user/login/verify-device",
+                        "/api/user/login/resend-code",
                         "/api/user/register",
                         "/swagger-ui/**",
                         "/api/user/sms/send",

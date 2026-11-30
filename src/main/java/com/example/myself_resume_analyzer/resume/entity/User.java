@@ -23,7 +23,9 @@ public class User implements Serializable {
     private String password;
     private String email;
     private String phone;
-
+    private String role;//用户身份
+    private Integer status;//账号状态：1正常 0禁用
+    private LocalDateTime lastLoginTime;//最后登录时间
 
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

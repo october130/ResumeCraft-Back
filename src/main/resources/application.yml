@@ -13,10 +13,12 @@ spring:
       config:
         file-extension: yml
         namespace: ${NACOS_NAMESPACE:public}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
   datasource:
     url: jdbc:mysql://localhost:3306/resume_analyzer?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
     username: root
-    password: ${DB_PASSWORD:your-db-password}
+    password: ${DB_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   data:
@@ -40,7 +42,7 @@ spring:
 jwt:
   # 签名密钥，32字节（256位），使用HS256算法（token更短）
   # 生产环境通过环境变量 JWT_SECRET 注入，开发环境使用默认值
-  secret: ${JWT_SECRET:your-jwt-secret}
+  secret: ${JWT_SECRET:dev-only-change-me-32-bytes-minimum-secret-key}
   # token有效期，单位：毫秒，这里设置24小时（24 * 60 * 60 * 1000 = 86400000）
   expiration: 86400000
 
@@ -56,3 +58,10 @@ aliyun:
     access-key-id: ${ALIYUN_ACCESS_KEY_ID:your-aliyun-access-key-id}
     access-key-secret: ${ALIYUN_ACCESS_KEY_SECRET:your-aliyun-access-key-secret}
     bucket-name: merlin-java
+
+# Knife4j 文档 UI
+knife4j:
+  # Knife4j 4.5.0 的增强模块与 springdoc 2.8.9 不兼容，关闭增强只保留 UI
+  enable: false
+  setting:
+    language: zh_cn

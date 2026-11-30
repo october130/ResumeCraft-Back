@@ -14,6 +14,7 @@ public class LoginRequestDTO implements Serializable {
     @Schema(description = "手机号", example = "13800138000")
     private String phone;
 
+
     @NotBlank(message = "密码不能为空")
     @Schema(description = "密码")
     private String password;
