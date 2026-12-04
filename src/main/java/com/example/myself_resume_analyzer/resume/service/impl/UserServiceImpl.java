@@ -16,6 +16,7 @@ import com.example.myself_resume_analyzer.resume.entity.UserSession;
 import com.example.myself_resume_analyzer.resume.mapper.UserMapper;
 import com.example.myself_resume_analyzer.resume.mapper.UserSessionMapper;
 import com.example.myself_resume_analyzer.resume.service.LoginChallengeService;
+import com.example.myself_resume_analyzer.resume.service.LoginLogRecorder;
 import com.example.myself_resume_analyzer.resume.service.UserService;
 import com.example.myself_resume_analyzer.resume.vo.LoginVO;
 import jakarta.annotation.Resource;
@@ -43,6 +44,8 @@ public class UserServiceImpl implements UserService {
     private UserSessionMapper userSessionMapper;
     @Resource
     private LoginChallengeService loginChallengeService;
+    @Resource
+    private LoginLogRecorder loginLogRecorder;
 
     BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
@@ -79,7 +82,6 @@ public class UserServiceImpl implements UserService {
                 .status(user.getStatus())
                 .build());
     }
-
     @Override
     @Transactional
     public Result<LoginVO> login(LoginRequestDTO loginRequest, DeviceInfoDTO deviceInfo) {
@@ -91,9 +93,13 @@ public class UserServiceImpl implements UserService {
         query.eq("phone", loginRequest.getPhone());
         User user = userMapper.selectOne(query);
         if (user == null) {
+            loginLogRecorder.recordFailure(null, loginRequest.getPhone(), deviceInfo,
+                    LoginLogRecorder.USER_NOT_EXIST);
             return Result.error(ResultCode.USER_NOT_EXIST);
         }
         if (user.getStatus() != null && user.getStatus() == 0) {
+            loginLogRecorder.recordFailure(user.getId(), user.getPhone(), deviceInfo,
+                    LoginLogRecorder.ACCOUNT_DISABLED);
             return Result.error(ResultCode.ACCOUNT_BANNED);
         }
 
@@ -115,6 +121,8 @@ public class UserServiceImpl implements UserService {
         }
 
         if (!matches) {
+            loginLogRecorder.recordFailure(user.getId(), user.getPhone(), deviceInfo,
+                    LoginLogRecorder.PASSWORD_ERROR);
             return Result.error(ResultCode.PASSWORD_ERROR);
         }
 
@@ -149,15 +157,8 @@ public class UserServiceImpl implements UserService {
         try {
             challenge = loginChallengeService.verify(request.getChallengeId(), request.getSmsCode());
         } catch (ChallengeException e) {
+            loginLogRecorder.recordFailure(null, null, null, failReasonOf(e.getResultCode()));
             return Result.error(e.getResultCode());
-        }
-
-        User user = userMapper.selectById(challenge.getUserId());
-        if (user == null) {
-            return Result.error(ResultCode.USER_NOT_EXIST);
-        }
-        if (user.getStatus() != null && user.getStatus() == 0) {
-            return Result.error(ResultCode.ACCOUNT_BANNED);
         }
 
         DeviceInfoDTO deviceInfo = new DeviceInfoDTO();
@@ -166,6 +167,18 @@ public class UserServiceImpl implements UserService {
         deviceInfo.setDeviceName(challenge.getDeviceName());
         deviceInfo.setIp(challenge.getIp());
         deviceInfo.setUserAgent(challenge.getUserAgent());
+
+        User user = userMapper.selectById(challenge.getUserId());
+        if (user == null) {
+            loginLogRecorder.recordFailure(null, challenge.getPhone(), deviceInfo,
+                    LoginLogRecorder.USER_NOT_EXIST);
+            return Result.error(ResultCode.USER_NOT_EXIST);
+        }
+        if (user.getStatus() != null && user.getStatus() == 0) {
+            loginLogRecorder.recordFailure(user.getId(), user.getPhone(), deviceInfo,
+                    LoginLogRecorder.ACCOUNT_DISABLED);
+            return Result.error(ResultCode.ACCOUNT_BANNED);
+        }
 
         return createSessionAndToken(user, deviceInfo, "new_device_verified");
     }
@@ -231,6 +244,7 @@ public class UserServiceImpl implements UserService {
         userMapper.updateById(user);
 
         String token = jwTUtils.generateToken(user.getId(), user.getUsername(), sessionId, deviceId);
+        loginLogRecorder.recordSuccess(user.getId(), user.getPhone(), deviceInfo);
         log.info("用户登录成功 userId={}, sessionId={}", user.getId(), sessionId);
 
         return Result.success(LoginVO.builder()
@@ -241,6 +255,15 @@ public class UserServiceImpl implements UserService {
                 .role(user.getRole())
                 .status(user.getStatus())
                 .build());
+    }
+
+    private String failReasonOf(ResultCode resultCode) {
+        return switch (resultCode) {
+            case SMS_CODE_ERROR -> LoginLogRecorder.SMS_CODE_INVALID;
+            case SMS_CODE_EXPIRED -> LoginLogRecorder.SMS_CODE_EXPIRED;
+            case CHALLENGE_NOT_EXIST -> LoginLogRecorder.CHALLENGE_NOT_EXIST;
+            default -> resultCode.getMessage();
+        };
     }
 
     private List<UserSession> findActiveSessions(Long userId) {

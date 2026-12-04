@@ -3,6 +3,7 @@ package com.example.myself_resume_analyzer.resume.controller;
 import com.example.myself_resume_analyzer.common.Result.Result;
 import com.example.myself_resume_analyzer.common.Result.ResultCode;
 import com.example.myself_resume_analyzer.common.annotation.LoginRateLimit;
+import com.example.myself_resume_analyzer.common.annotation.SmsSendRateLimit;
 import com.example.myself_resume_analyzer.resume.dto.DeviceInfoDTO;
 import com.example.myself_resume_analyzer.resume.dto.LoginRequestDTO;
 import com.example.myself_resume_analyzer.resume.dto.RegisterRequestDTO;
@@ -97,6 +98,7 @@ public class UserController {
         return userService.logout(sessionId);
     }
     @PostMapping("sms/send")
+    @SmsSendRateLimit(limit = 20, windowSeconds = 60)
     @Operation(summary = "发送短信验证码")
     public  Result<String> sendSms(@RequestParam String phone) {
         Random random = new Random();
