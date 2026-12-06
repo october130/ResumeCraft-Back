@@ -1,11 +1,15 @@
 package com.example.myself_resume_analyzer.interview.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.example.myself_resume_analyzer.interview.entity.Answer;
 import com.example.myself_resume_analyzer.interview.entity.Session;
 import com.example.myself_resume_analyzer.interview.mapper.AnswerMapper;
 import com.example.myself_resume_analyzer.interview.mapper.SessionMapper;
 import com.example.myself_resume_analyzer.interview.service.InterviewEvaluationStreamService;
+import com.example.myself_resume_analyzer.interview.state.EvaluationStatus;
+import com.example.myself_resume_analyzer.interview.state.InterviewStatus;
+import com.example.myself_resume_analyzer.interview.state.SessionStateMachine;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -33,6 +37,9 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
     @Resource
     private ObjectMapper objectMapper;
 
+    @Resource
+    private SessionStateMachine sessionStateMachine;
+
     @Override
     public void evaluate(String sessionId) {
         log.info("开始评估面试（Redis Stream 消费）, sessionId={}", sessionId);
@@ -46,9 +53,30 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
             return;
         }
 
-        // 标记评估中
-        session.setEvaluateStatus("RUNNING");
-        interviewSessionMapper.updateById(session);
+        // 2. 状态机校验：已评估 / 评估中 / 未答完的任务直接跳过（消息可安全 ACK）
+        try {
+            sessionStateMachine.assertCanEvaluate(session);
+        } catch (IllegalStateException e) {
+            log.info("跳过评估任务, sessionId={}, reason={}", sessionId, e.getMessage());
+            return;
+        }
+
+        // 3. 原子抢占 RUNNING：只有 PENDING / FAILED（含历史空值）能改为 RUNNING，
+        //    防止多个消费者重复评估同一会话
+        int started = interviewSessionMapper.update(null, new UpdateWrapper<Session>()
+                .eq("session_id", sessionId)
+                .eq("status", InterviewStatus.COMPLETED.name())
+                .and(w -> w.isNull("evaluate_status")
+                        .or()
+                        .in("evaluate_status", EvaluationStatus.PENDING.name(), EvaluationStatus.FAILED.name()))
+                .set("evaluate_status", EvaluationStatus.RUNNING.name())
+                .setSql("evaluate_error = NULL"));
+        if (started == 0) {
+            log.info("评估任务已被其他消费者处理，跳过, sessionId={}", sessionId);
+            return;
+        }
+        session.setEvaluateStatus(EvaluationStatus.RUNNING.name());
+        session.setEvaluateError(null);
 
         try {
             // 2. 查所有 answer
@@ -116,17 +144,27 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
             session.setOverallFeedback(root.get("overallFeedback").asText());
             session.setStrengthsJson(objectMapper.writeValueAsString(root.get("strengths")));
             session.setImprovementsJson(objectMapper.writeValueAsString(root.get("improvements")));
-            session.setStatus("EVALUATED");
-            session.setEvaluateStatus("COMPLETED");
+            session.setStatus(InterviewStatus.EVALUATED.name());
+            session.setEvaluateStatus(EvaluationStatus.COMPLETED.name());
             interviewSessionMapper.updateById(session);
 
             log.info("面试评估完成, sessionId={}, overallScore={}", sessionId, session.getOverallScore());
 
         } catch (Exception e) {
             log.error("面试评估失败, sessionId={}", sessionId, e);
-            session.setEvaluateStatus("FAILED");
-            session.setEvaluateError(e.getMessage());
+            session.setEvaluateStatus(EvaluationStatus.FAILED.name());
+            session.setEvaluateError(truncate(e.getMessage(), 500));
             interviewSessionMapper.updateById(session);
+
+            // 抛出异常，让消费者不 ACK，消息留在 pending list 便于重试/人工处理
+            throw new RuntimeException("面试评估失败: " + e.getMessage(), e);
         }
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 }

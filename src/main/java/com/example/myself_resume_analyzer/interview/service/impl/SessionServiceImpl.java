@@ -11,6 +11,9 @@ import com.example.myself_resume_analyzer.interview.mapper.SessionMapper;
 import com.example.myself_resume_analyzer.interview.service.impl.InterviewEvaluationStreamProducer;
 import com.example.myself_resume_analyzer.interview.service.QuestionService;
 import com.example.myself_resume_analyzer.interview.service.SessionService;
+import com.example.myself_resume_analyzer.interview.state.EvaluationStatus;
+import com.example.myself_resume_analyzer.interview.state.InterviewStatus;
+import com.example.myself_resume_analyzer.interview.state.SessionStateMachine;
 import com.example.myself_resume_analyzer.interview.vo.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,6 +51,9 @@ public class SessionServiceImpl implements SessionService {
     private InterviewEvaluationStreamProducer evaluationStreamProducer;
     @Resource
     private RedissonClient redissonClient;
+    @Resource
+    private SessionStateMachine sessionStateMachine;
+
     @Override
     public Result<SessionVO> createSession(CreateInterviewRequestDTO request, Long userId) {
         Session session = new Session();
@@ -72,7 +78,8 @@ public class SessionServiceImpl implements SessionService {
              session.setDifficulty(request.getDifficulty());
              session.setTotalQuestions(questionVOList.size());
              session.setCurrentIndex(0);
-             session.setStatus("CREATED");
+             session.setStatus(InterviewStatus.CREATED.name());
+             session.setEvaluateStatus(EvaluationStatus.PENDING.name());
              session.setQuestionsJson(objectMapper.writeValueAsString(questionVOList));
              session.setCreatedAt(LocalDateTime.now());
 
@@ -96,7 +103,7 @@ public class SessionServiceImpl implements SessionService {
                      .totalQuestions(questionVOList.size())
                      .currentQuestionIndex(0)
                      .questions(questionVOList)
-                     .status("CREATED")
+                     .status(InterviewStatus.CREATED.name())
                      .build());
 
 
@@ -131,8 +138,11 @@ public class SessionServiceImpl implements SessionService {
                 return Result.error("面试会话不存在");
             }
 
-            if ("EVALUATED".equals(session.getStatus())){
-                return Result.error("面试已经完成评估，无法继续答题");
+            // 状态机校验：COMPLETED / EVALUATED 均不允许继续答题
+            try {
+                sessionStateMachine.assertCanAnswer(session);
+            } catch (IllegalStateException e) {
+                return Result.error(e.getMessage());
             }
             Integer currentIndex = session.getCurrentIndex();
             if (!Request.getQuestionIndex().equals(currentIndex)){
@@ -154,12 +164,14 @@ public class SessionServiceImpl implements SessionService {
                 answer.setUserAnswer(Request.getAnswer());
                 answerMapper.insert(answer);
 
+                // 判断是否全部答完，并由状态机计算目标状态
+                boolean hasNext = currentIndex + 1 < session.getTotalQuestions();
+                InterviewStatus nextStatus = sessionStateMachine.nextStatusAfterAnswer(session, !hasNext);
+
                 // 更新 session 进度
                 session.setCurrentIndex(currentIndex + 1);
-                session.setStatus("IN_PROGRESS");
+                session.setStatus(nextStatus.name());
 
-                // 判断是否全部答完
-                boolean hasNext = currentIndex + 1 < session.getTotalQuestions();
                 boolean shouldEvaluate = false;
                 QuestionVO nextQuestion = null;
                 if (hasNext) {
@@ -170,7 +182,6 @@ public class SessionServiceImpl implements SessionService {
                             .category(nextQ.get("category").asText())
                             .build();
                 } else {
-                    session.setStatus("COMPLETED");
                     session.setCompletedAt(LocalDateTime.now());
                     shouldEvaluate = true;
                 }
