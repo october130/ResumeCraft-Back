@@ -2,6 +2,7 @@ package com.example.myself_resume_analyzer.interview.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.example.myself_resume_analyzer.ai.service.AiChatService;
 import com.example.myself_resume_analyzer.interview.entity.Answer;
 import com.example.myself_resume_analyzer.interview.entity.Session;
 import com.example.myself_resume_analyzer.interview.mapper.AnswerMapper;
@@ -14,8 +15,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -32,7 +31,7 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
     private AnswerMapper answerMapper;
 
     @Resource
-    private ChatModel chatModel;
+    private AiChatService aiChatService;
 
     @Resource
     private ObjectMapper objectMapper;
@@ -107,13 +106,8 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
                     .replace("{difficulty}", session.getDifficulty())
                     .replace("{questionsWithAnswers}", sb.toString());
 
-            // 5. 调用 AI（Spring AI 方式）
-            ChatClient chatClient = ChatClient.create(chatModel);
-            String aiAnswer = chatClient.prompt()
-                    .system(systemPrompt)
-                    .user(userPrompt)
-                    .call()
-                    .content();
+            // 5. 调用 AI（统一走多模型 Provider 底座）
+            String aiAnswer = aiChatService.chat(systemPrompt, userPrompt);
 
             if (aiAnswer == null) {
                 throw new RuntimeException("AI评估返回为空");

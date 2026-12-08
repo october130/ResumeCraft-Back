@@ -1,5 +1,6 @@
 package com.example.myself_resume_analyzer.interview.service.impl;
 
+import com.example.myself_resume_analyzer.ai.service.AiChatService;
 import com.example.myself_resume_analyzer.common.Result.Result;
 import com.example.myself_resume_analyzer.common.service.KnowledgeBaseService;
 import com.example.myself_resume_analyzer.interview.dto.CreateInterviewRequestDTO;
@@ -9,8 +10,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 
@@ -27,7 +26,7 @@ import java.util.List;
 public class QuestionServiceImpl implements QuestionService {
 
     @Resource
-    private ChatModel chatModel;
+    private AiChatService aiChatService;
 
     @Resource
     private ObjectMapper objectMapper;
@@ -78,13 +77,8 @@ public class QuestionServiceImpl implements QuestionService {
                 .replace("{resumeText}", request.getResumeText() != null ? request.getResumeText() : "无简历，通用面试模式")
                 .replace("{questionsContext}", questionsContext.toString());
 
-        // 4. 调用 AI（Spring AI 方式）
-        ChatClient chatClient = ChatClient.create(chatModel);
-        String aiAnswer = chatClient.prompt()
-                .system(systemPrompt)
-                .user(userPrompt)
-                .call()
-                .content();
+        // 4. 调用 AI（统一走多模型 Provider 底座）
+        String aiAnswer = aiChatService.chat(systemPrompt, userPrompt);
 
         if (aiAnswer == null) {
             throw new RuntimeException("AI出题时发生错误，请重试");

@@ -100,6 +100,12 @@
             <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>
             <version>1.1.2.2</version>
         </dependency>
+        <!-- OpenAI 兼容协议客户端：只引库、不引 starter，避免与 DashScope 的 ChatModel 自动装配冲突 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-openai</artifactId>
+            <version>1.1.2</version>
+        </dependency>
         <!-- PDF 导出 -->
         <dependency>
             <groupId>org.jfree</groupId>
