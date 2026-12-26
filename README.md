@@ -1,10 +1,41 @@
 # 职达 Agent · 简历评测与模拟面试
 
-职达 Agent 帮求职者把简历中的项目经历变成可以练习的面试题。上传简历后，先找出描述不清的地方，再选择岗位方向进行模拟面试。答完后，可以逐题对照自己的回答、点评和参考答案，决定下一轮该练什么。
+上传一份简历，找出项目描述里的薄弱环节，再围绕目标岗位练一场面试。答完后，逐题对照自己的回答、点评和参考答案，决定下一轮该练什么。
 
-本仓库提供 Spring Boot 后端。页面来自 [ResumeCraft-Front](https://github.com/october130/ResumeCraft-Front)。下图为本地登录后的实际界面，使用虚构账号、示例简历和预置的评分、题目与回答，分数仅用于说明操作流程。
+[登录与设备识别](#登录与设备识别) · [简历评测](#简历评测) · [模拟面试](#模拟面试) · [面试助手与知识库](#面试助手与知识库) · [数据与账号](#数据与账号) · [模型管理](#模型管理) · [本地运行](#本地运行)
 
-[简历评测](#简历评测) · [模拟面试](#模拟面试) · [面试助手与知识库](#面试助手与知识库) · [数据与账号](#数据与账号) · [模型管理](#模型管理) · [本地运行](#本地运行)
+## 登录与设备识别
+
+![职达 Agent 登录页实录，墨蓝色线条流动，左侧依次预览简历上传、评分、模拟面试和评估报告](docs/screenshots/login-flow.webp)
+
+[查看高清登录截图](docs/screenshots/login.png) · [前端页面源码](https://github.com/october130/ResumeCraft-Front/blob/main/src/views/Login.vue) · [设备标识实现](https://github.com/october130/ResumeCraft-Front/blob/main/src/utils/device.js)
+
+登录页用 Canvas 2D 绘制流动的墨蓝色线条。背景每 16 秒循环一次，左侧工作台每 3 秒切换一个步骤，右侧表单保持固定。切到其他标签页时，页面暂停绘制。开启系统的「减少动态效果」后，页面改用静态构图。
+
+### 为什么换浏览器有时不用再验证？
+
+同一台电脑上的两个浏览器通常拥有不同的设备 ID，但系统仍可以根据环境特征判断两次登录是否可能来自同一台电脑。
+
+| 信号 | 如何生成 | 在登录流程中的作用 |
+| --- | --- | --- |
+| 浏览器设备 ID · `X-Device-Id` | 首次访问时生成 UUID，保存在当前站点的 `localStorage`。本地存储不可用时暂存于内存 | 登录后与会话关联。[鉴权拦截器](src/main/java/com/example/myself_resume_analyzer/common/interceptor/AuthInterceptor.java)核对令牌和会话中的设备 ID，请求携带该头时也会核对 |
+| 机器指纹 · `X-Machine-Hint` | 将平台、逻辑处理器数量、屏幕尺寸与色深、时区和语言组合后计算摘要 | [登录服务](src/main/java/com/example/myself_resume_analyzer/resume/service/impl/UserServiceImpl.java)把它与当前账号的活跃会话进行比较，辅助判断是否需要额外验证 |
+
+**什么时候会弹出验证框？** 密码校验通过后，如果账号已有活跃会话，而本次机器指纹为空或与所有活跃会话都不匹配，系统会要求输入 6 位验证码。验证码 5 分钟内有效，60 秒后可以重发。验证成功后建立新会话，原活跃会话失效。
+
+![新设备登录验证弹窗，展示脱敏手机号、验证码输入框与重发倒计时](docs/screenshots/login-device.png)
+
+本地演示中，两个独立浏览器环境的设备 ID 不同，机器指纹相同，第二次登录直接进入工作台。改变屏幕尺寸后再登录，系统弹出了上图的验证框。环境特征可能变化，也可能在不同设备上相同，因此机器指纹只能作为辅助信号。演示环境使用日志模拟短信发送。
+
+<details>
+<summary>查看高清登录页与注册表单</summary>
+
+已有账号可以使用手机号和密码登录。注册时填写用户名、手机号、密码和验证码，邮箱选填。
+
+![高清登录页，左侧显示模拟面试预览，右侧为手机号和密码表单](docs/screenshots/login.png)
+![注册表单](docs/screenshots/register.png)
+
+</details>
 
 ## 从工作台开始
 
@@ -12,15 +43,7 @@
 
 ![工作台的简历和面试概览、快捷入口及最近记录](docs/screenshots/dashboard.png)
 
-<details>
-<summary>注册与登录</summary>
-
-注册时填写用户名、手机号、密码和验证码，邮箱选填。已有账号可用手机号和密码登录。如果系统提示新设备验证，按页面提示完成验证。
-
-![注册表单](docs/screenshots/register.png)
-![手机号与密码登录](docs/screenshots/login.png)
-
-</details>
+本仓库提供 Spring Boot 后端，页面来自 [ResumeCraft-Front](https://github.com/october130/ResumeCraft-Front)。文档截图使用虚构账号、示例简历和预置的评分、题目与回答，分数仅用于说明操作流程。
 
 ## 简历评测
 
