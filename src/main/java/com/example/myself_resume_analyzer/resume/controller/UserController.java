@@ -11,6 +11,7 @@ import com.example.myself_resume_analyzer.resume.dto.ResendCodeRequestDTO;
 import com.example.myself_resume_analyzer.resume.dto.VerifyDeviceRequestDTO;
 import com.example.myself_resume_analyzer.resume.service.UserService;
 import com.example.myself_resume_analyzer.common.utils.JwTUtils;
+import com.example.myself_resume_analyzer.common.sms.SmsSender;
 import com.example.myself_resume_analyzer.resume.vo.LoginVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,6 +35,8 @@ public class UserController {
     private RedisTemplate redisTemplate;
     @Resource
     private JwTUtils jwTUtils;
+    @Resource
+    private SmsSender smsSender;
 
     @PostMapping("/register")
     @Operation(summary = "用户注册")
@@ -109,7 +112,7 @@ public class UserController {
                 5,
                 TimeUnit.MINUTES
         );
-       // log.info("短信验证码发送成功：{}",code );
+        smsSender.sendLoginCode(phone, code);
         return Result.success("验证码已经发送");
     }
 }

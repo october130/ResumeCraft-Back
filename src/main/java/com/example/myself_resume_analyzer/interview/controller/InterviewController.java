@@ -51,9 +51,14 @@ public class InterviewController {
     @RateLimit(key = "submitAnswer",limit = 5,time = 1)
     public Result<SubmitAnswerResponseVO> submitAnswer(
             @PathVariable String sessionId,
-            @RequestBody @Valid SubmitAnswerRequestDTO submitAnswerRequest) {
-        log.info("用户提交面试答案");
-        return sessionService.submitAnswer(submitAnswerRequest);
+            @RequestBody @Valid SubmitAnswerRequestDTO submitAnswerRequest,
+            HttpServletRequest httpServletRequest) {
+        Long userId = (Long) httpServletRequest.getAttribute("userId");
+        log.info("用户:{}提交面试答案", userId);
+        if (!sessionId.equals(submitAnswerRequest.getSessionId())) {
+            return Result.error("路径会话ID与请求体会话ID不一致");
+        }
+        return sessionService.submitAnswer(submitAnswerRequest, userId);
     }
     @GetMapping("/sessions")
     @Operation(summary = "获取面试列表")
@@ -65,18 +70,22 @@ public class InterviewController {
     @GetMapping("/sessions/{sessionId}/details")
     @Operation(summary = "获取面试详情")
     public Result<InterviewDetailVO> getInterviewDetail(
-            @PathVariable String sessionId
+            @PathVariable String sessionId,
+            HttpServletRequest httpServletRequest
     ){
-        log.info("获取面试详情");
-        return sessionService.getInterviewDetail(sessionId);
+        Long userId = (Long) httpServletRequest.getAttribute("userId");
+        log.info("用户:{}获取面试详情", userId);
+        return sessionService.getInterviewDetail(sessionId, userId);
     }
 
     @DeleteMapping("/sessions/{sessionId}")
     @Operation(summary = "删除面试记录")
     public Result  deleteSession(
-            @PathVariable String sessionId
+            @PathVariable String sessionId,
+            HttpServletRequest httpServletRequest
     ){
-        log.info("删除面试记录");
-        return sessionService.deleteSession(sessionId);
+        Long userId = (Long) httpServletRequest.getAttribute("userId");
+        log.info("用户:{}删除面试记录", userId);
+        return sessionService.deleteSession(sessionId, userId);
     }
 }

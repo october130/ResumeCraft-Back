@@ -1,5 +1,9 @@
 package com.example.myself_resume_analyzer.interview.service.impl;
 
+import org.springframework.data.domain.Range;
+import java.time.Duration;
+import java.util.UUID;
+import org.springframework.scheduling.annotation.Scheduled;
 import com.example.myself_resume_analyzer.common.config.RedisStreamConfig;
 import com.example.myself_resume_analyzer.interview.service.InterviewEvaluationStreamService;
 import jakarta.annotation.PostConstruct;
@@ -24,7 +28,7 @@ import java.nio.charset.StandardCharsets;
 @Slf4j
 public class InterviewEvaluationStreamConsumer {
 
-    private static final String CONSUMER_NAME = "consumer-1";
+    private static final String CONSUMER_NAME = UUID.randomUUID().toString();
 
     @Resource
     private StringRedisTemplate stringRedisTemplate;
@@ -70,6 +74,32 @@ public class InterviewEvaluationStreamConsumer {
                 this::onMessage
         );
         log.info("消费者已注册，监听: {}", RedisStreamConfig.INTERVIEW_STREAM_KEY);
+    }
+
+    private String pendingCursor;
+
+    @Scheduled(fixedDelay = 30000)
+    public void recoverPending() {
+        var ops = stringRedisTemplate.<String, String>opsForStream();
+        String stream = RedisStreamConfig.INTERVIEW_STREAM_KEY;
+        String group = RedisStreamConfig.INTERVIEW_GROUP_NAME;
+        Range<String> range = pendingCursor == null
+                ? Range.unbounded()
+                : Range.of(Range.Bound.exclusive(pendingCursor),
+                        Range.Bound.unbounded());
+        var pending = ops.pending(stream, group, range, 64);
+        if (pending == null || pending.isEmpty()) {
+            pendingCursor = null;
+            return;
+        }
+        for (var entry : pending) {
+            pendingCursor = entry.getId().getValue();
+            var idle = Duration.ofMinutes(5);
+            if (entry.getElapsedTimeSinceLastDelivery().compareTo(idle) >= 0) {
+                var records = ops.claim(stream, group, CONSUMER_NAME, idle, entry.getId());
+                if (records != null) records.forEach(this::onMessage);
+            }
+        }
     }
 
     private void onMessage(MapRecord<String, String, String> record) {

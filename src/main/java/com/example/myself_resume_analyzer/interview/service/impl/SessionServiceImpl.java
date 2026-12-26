@@ -1,5 +1,9 @@
 package com.example.myself_resume_analyzer.interview.service.impl;
 
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.example.myself_resume_analyzer.common.Result.Result;
 import com.example.myself_resume_analyzer.interview.dto.CreateInterviewRequestDTO;
@@ -48,7 +52,7 @@ public class SessionServiceImpl implements SessionService {
     @Resource
     private ObjectMapper objectMapper;
     @Resource
-    private InterviewEvaluationStreamProducer evaluationStreamProducer;
+    private JdbcTemplate jdbc;
     @Resource
     private RedissonClient redissonClient;
     @Resource
@@ -113,7 +117,8 @@ public class SessionServiceImpl implements SessionService {
     }
 
     @Override
-    public Result<SubmitAnswerResponseVO> submitAnswer(SubmitAnswerRequestDTO Request) {
+    @Transactional
+    public Result<SubmitAnswerResponseVO> submitAnswer(SubmitAnswerRequestDTO Request, Long userId) {
         // 1. 优先从 Redis 获取会话（快），miss 则查数据库（兜底）
         Session session = getSessionFromRedisOrDB(Request.getSessionId());
         if (session == null) {
@@ -124,7 +129,7 @@ public class SessionServiceImpl implements SessionService {
         String lockKey = "lock:session:" + Request.getSessionId();
         RLock lock = redissonClient.getLock(lockKey);
         try {
-            if (!lock.tryLock(0, 10, TimeUnit.SECONDS)) {
+            if (!lock.tryLock(0, TimeUnit.SECONDS)) {
                 log.warn("会话{}正被其他请求处理，拒绝重复提交", Request.getSessionId());
                 return Result.error("操作中，请勿重复提交");
             }
@@ -133,9 +138,13 @@ public class SessionServiceImpl implements SessionService {
         }
         try {
             // 加锁后重新读取会话（可能被上一个请求更新过了）
-            session = getSessionFromRedisOrDB(Request.getSessionId());
+            session = interviewSessionMapper.selectOne(new QueryWrapper<Session>()
+                    .eq("session_id", Request.getSessionId()).last("FOR UPDATE"));
             if (session == null) {
                 return Result.error("面试会话不存在");
+            }
+            if (userId == null || session.getUserId() == null || !session.getUserId().equals(userId)) {
+                return Result.error("无权操作该面试会话");
             }
 
             // 状态机校验：COMPLETED / EVALUATED 均不允许继续答题
@@ -188,23 +197,20 @@ public class SessionServiceImpl implements SessionService {
 
                 interviewSessionMapper.updateById(session);
 
-                // 先落库再投递，避免消费者读到未提交的会话状态
                 if (shouldEvaluate) {
-                    evaluationStreamProducer.sendEvaluationTask(session.getSessionId());
+                    jdbc.update("UPDATE interview_session SET evaluate_dispatch_at = NOW() WHERE session_id = ?", session.getSessionId());
                 }
-
-                // 同步更新 Redis 缓存
-                try {
-                    String updatedJson = objectMapper.writeValueAsString(session);
-                    redisTemplate.opsForValue().set(
-                            "interview_session:" + session.getSessionId(),
-                            updatedJson,
-                            24,
-                            TimeUnit.HOURS
-                    );
-                } catch (Exception ex) {
-                    log.warn("Redis缓存同步失败，不影响业务", ex);
-                }
+                String cacheKey = "interview_session:" + session.getSessionId();
+                TransactionSynchronizationManager.registerSynchronization(
+                        new TransactionSynchronization() {
+                            public void afterCommit() {
+                                try {
+                                    redisTemplate.delete(cacheKey);
+                                } catch (RuntimeException ex) {
+                                    log.warn("清理会话缓存失败", ex);
+                                }
+                            }
+                        });
 
                 return Result.success(SubmitAnswerResponseVO.builder()
                         .hasNextQuestion(hasNext)
@@ -215,7 +221,7 @@ public class SessionServiceImpl implements SessionService {
 
             } catch (Exception e) {
                 log.error("提交答案失败", e);
-                return Result.error("提交答案失败");
+                throw new IllegalStateException("提交答案失败", e);
             }
         } finally {
             lock.unlock();
@@ -249,13 +255,14 @@ public class SessionServiceImpl implements SessionService {
     }
 
     @Override
-    public Result<InterviewDetailVO> getInterviewDetail(String sessionId) {
+    public Result<InterviewDetailVO> getInterviewDetail(String sessionId, Long userId) {
         // 1. 查询面试会话信息
         Session session = interviewSessionMapper.selectOne(
                 new QueryWrapper<Session>().eq("session_id", sessionId)
         );
-        if (session == null) {
-            return Result.error("面试会话不存在");
+        if (session == null || userId == null || session.getUserId() == null
+                || !session.getUserId().equals(userId)) {
+            return Result.error("面试会话不存在或无权查看");
         }
 
         // 2. 查询该会话的所有答题记录，按题号排序
@@ -303,19 +310,24 @@ public class SessionServiceImpl implements SessionService {
     }
 
     @Override
-    public Result deleteSession(String sessionId) {
+    public Result deleteSession(String sessionId, Long userId) {
         // 1. 从数据库查会话是否存在（以DB为准，Redis可能已过期）
         Session session = interviewSessionMapper.selectOne(
                 new QueryWrapper<Session>().eq("session_id", sessionId)
         );
-        if (session == null) {
-            return Result.error("面试记录不存在");
+        if (session == null || userId == null || session.getUserId() == null
+                || !session.getUserId().equals(userId)) {
+            return Result.error("面试记录不存在或无权删除");
         }
 
         // 2. 删除 Redis 缓存（如果还在的话）
         redisTemplate.delete("interview_session:" + sessionId);
         if (session.getResumeId() != null) {
-            redisTemplate.delete("interview:resume:" + session.getResumeId());
+            String resumeKey = "interview:resume:" + session.getResumeId();
+            Object mappedSessionId = redisTemplate.opsForValue().get(resumeKey);
+            if (mappedSessionId == null || sessionId.equals(mappedSessionId.toString())) {
+                redisTemplate.delete(resumeKey);
+            }
         }
         log.info("Redis缓存已清理");
 

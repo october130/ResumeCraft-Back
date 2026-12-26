@@ -15,7 +15,8 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import java.util.concurrent.TimeUnit;
+import java.util.List;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /**
  * 短信发送限流：同一手机号 + IP，在时间窗口内最多发送 limit 次。
@@ -26,6 +27,11 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class SmsSendRateLimitAspect {
 
+    private static final DefaultRedisScript<Long> COUNT = new DefaultRedisScript<>(
+            "local n = redis.call('INCR', KEYS[1]); "
+                    + "if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return n",
+            Long.class);
+
     @Resource
     private StringRedisTemplate stringRedisTemplate;
 
@@ -35,11 +41,8 @@ public class SmsSendRateLimitAspect {
         String ip = currentIp();
         String key = "rate:sms:send:" + phone + ":" + ip;
 
-        Long count = stringRedisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1L) {
-            stringRedisTemplate.expire(key, smsSendRateLimit.windowSeconds(), TimeUnit.SECONDS);
-        }
-        if (count != null && count > smsSendRateLimit.limit()) {
+        Long count = stringRedisTemplate.execute(COUNT, List.of(key), String.valueOf(smsSendRateLimit.windowSeconds()));
+        if (count == null || count > smsSendRateLimit.limit()) {
             log.warn("短信发送限流触发 phone={}, ip={}, count={}", phone, ip, count);
             return Result.error(ResultCode.SMS_SEND_TOO_FREQUENT);
         }

@@ -1,5 +1,7 @@
 package com.example.myself_resume_analyzer.interview.service.impl;
 
+import java.util.UUID;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.example.myself_resume_analyzer.ai.service.AiChatService;
@@ -10,7 +12,6 @@ import com.example.myself_resume_analyzer.interview.mapper.SessionMapper;
 import com.example.myself_resume_analyzer.interview.service.InterviewEvaluationStreamService;
 import com.example.myself_resume_analyzer.interview.state.EvaluationStatus;
 import com.example.myself_resume_analyzer.interview.state.InterviewStatus;
-import com.example.myself_resume_analyzer.interview.state.SessionStateMachine;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -37,7 +38,7 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
     private ObjectMapper objectMapper;
 
     @Resource
-    private SessionStateMachine sessionStateMachine;
+    private TransactionTemplate transactions;
 
     @Override
     public void evaluate(String sessionId) {
@@ -52,28 +53,18 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
             return;
         }
 
-        // 2. 状态机校验：已评估 / 评估中 / 未答完的任务直接跳过（消息可安全 ACK）
-        try {
-            sessionStateMachine.assertCanEvaluate(session);
-        } catch (IllegalStateException e) {
-            log.info("跳过评估任务, sessionId={}, reason={}", sessionId, e.getMessage());
-            return;
-        }
-
-        // 3. 原子抢占 RUNNING：只有 PENDING / FAILED（含历史空值）能改为 RUNNING，
-        //    防止多个消费者重复评估同一会话
+        if (!InterviewStatus.COMPLETED.name().equals(session.getStatus())
+                || EvaluationStatus.COMPLETED.name().equals(session.getEvaluateStatus())) return;
+        String owner = UUID.randomUUID().toString();
         int started = interviewSessionMapper.update(null, new UpdateWrapper<Session>()
-                .eq("session_id", sessionId)
-                .eq("status", InterviewStatus.COMPLETED.name())
-                .and(w -> w.isNull("evaluate_status")
-                        .or()
-                        .in("evaluate_status", EvaluationStatus.PENDING.name(), EvaluationStatus.FAILED.name()))
-                .set("evaluate_status", EvaluationStatus.RUNNING.name())
-                .setSql("evaluate_error = NULL"));
-        if (started == 0) {
-            log.info("评估任务已被其他消费者处理，跳过, sessionId={}", sessionId);
-            return;
-        }
+                .eq("session_id", sessionId).eq("status", InterviewStatus.COMPLETED.name())
+                .and(w -> w.isNull("evaluate_status").or().in("evaluate_status", "PENDING", "FAILED")
+                        .or().eq("evaluate_status", "RUNNING")
+                        .and(expiry -> expiry.isNull("evaluate_until").or().apply("evaluate_until <= NOW()")))
+                .set("evaluate_status", "RUNNING").set("evaluate_owner", owner)
+                .setSql("evaluate_until = DATE_ADD(NOW(), INTERVAL 5 MINUTE), evaluate_error = NULL"));
+        if (started == 0) throw new IllegalStateException("评估租约尚未释放");
+
         session.setEvaluateStatus(EvaluationStatus.RUNNING.name());
         session.setEvaluateError(null);
 
@@ -124,13 +115,13 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
 
             // 7. 更新每道题的评分
             JsonNode scoresNode = root.get("scores");
+            if (!scoresNode.isArray() || scoresNode.size() != answerList.size()) throw new IllegalArgumentException("评分数量不匹配");
             for (int i = 0; i < scoresNode.size(); i++) {
                 JsonNode scoreNode = scoresNode.get(i);
                 Answer answer = answerList.get(i);
                 answer.setScore(scoreNode.get("score").asInt());
                 answer.setFeedback(scoreNode.get("feedback").asText());
                 answer.setReferenceAnswer(scoreNode.get("referenceAnswer").asText());
-                answerMapper.updateById(answer);
             }
 
             // 8. 更新 session 总评
@@ -140,15 +131,25 @@ public class InterviewEvaluationStreamServiceImpl implements InterviewEvaluation
             session.setImprovementsJson(objectMapper.writeValueAsString(root.get("improvements")));
             session.setStatus(InterviewStatus.EVALUATED.name());
             session.setEvaluateStatus(EvaluationStatus.COMPLETED.name());
-            interviewSessionMapper.updateById(session);
+            transactions.executeWithoutResult(tx -> {
+                int updated = interviewSessionMapper.update(session, new UpdateWrapper<Session>()
+                        .eq("session_id", sessionId).eq("evaluate_owner", owner)
+                        .apply("evaluate_until > NOW()").set("evaluate_owner", null)
+                        .set("evaluate_until", null).set("evaluate_dispatch_at", null));
+                if (updated != 1) throw new IllegalStateException("评估租约已失效");
+                for (Answer answer : answerList) {
+                    if (answerMapper.updateById(answer) != 1) throw new IllegalStateException("答案评分更新失败");
+                }
+            });
 
             log.info("面试评估完成, sessionId={}, overallScore={}", sessionId, session.getOverallScore());
 
         } catch (Exception e) {
             log.error("面试评估失败, sessionId={}", sessionId, e);
-            session.setEvaluateStatus(EvaluationStatus.FAILED.name());
-            session.setEvaluateError(truncate(e.getMessage(), 500));
-            interviewSessionMapper.updateById(session);
+            interviewSessionMapper.update(null, new UpdateWrapper<Session>()
+                    .eq("session_id", sessionId).eq("evaluate_owner", owner).apply("evaluate_until > NOW()")
+                    .set("evaluate_status", "FAILED").set("evaluate_error", truncate(e.getMessage(), 500))
+                    .set("evaluate_owner", null).set("evaluate_until", null));
 
             // 抛出异常，让消费者不 ACK，消息留在 pending list 便于重试/人工处理
             throw new RuntimeException("面试评估失败: " + e.getMessage(), e);

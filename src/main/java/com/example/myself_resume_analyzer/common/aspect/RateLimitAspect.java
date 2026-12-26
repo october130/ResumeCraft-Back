@@ -1,6 +1,7 @@
 package com.example.myself_resume_analyzer.common.aspect;
 
 import com.example.myself_resume_analyzer.common.annotation.RateLimit;
+import com.example.myself_resume_analyzer.common.exception.BusinessException;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -32,7 +33,7 @@ public class RateLimitAspect {
         }
         if (count>rateLimit.limit()){
             log.info("用户{}访问{}方法太频繁了",userId,joinPoint.getSignature().getName());
-             throw  new RuntimeException(rateLimit.message());
+             throw new BusinessException(429, rateLimit.message());
         }
 
         return joinPoint.proceed();//继续执行方法，

@@ -1,6 +1,7 @@
 package com.example.myself_resume_analyzer.resume.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.myself_resume_analyzer.common.Result.Result;
@@ -244,10 +245,18 @@ log.info("数据库里已经有用户的信息了，包括OSS");
         if (!record.getUserId().equals(userId)) {
             return Result.error("你的用户和简历登录用户不符合无权查看");
         }
-        if (record.getParseStatus() != 3){
+        int claimed = resumeRecordMapper.update(null, new UpdateWrapper<ResumeRecord>()
+                .eq("id", resumeId).eq("user_id", userId).eq("parse_status", 3).set("parse_status", 1));
+        if (claimed == 0) {
             return Result.error("只有失败状态下才可以重新进行简历解析");
         }
-        resumeParseAsyncService.reanalyzeAsync(resumeId, userId);
+        try {
+            resumeParseAsyncService.reanalyzeAsync(resumeId, userId);
+        } catch (RuntimeException ex) {
+            resumeRecordMapper.update(null, new UpdateWrapper<ResumeRecord>()
+                    .eq("id", resumeId).eq("parse_status", 1).set("parse_status", 3));
+            throw ex;
+        }
         return Result.success("开始重新分析，请稍等一会");
     }
 

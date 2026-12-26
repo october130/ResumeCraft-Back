@@ -34,7 +34,8 @@ public class GlobalExceptionHandler {
             }
             cause = cause.getCause();
         }
+        // 未预期异常（含 AI/HTTP 上游异常）只记录日志，不把可能包含 request_id/URL/Key 的原文返回前端
         log.error("服务器内部错误: ", e);
-        return Result.error(e.getMessage());
+        return Result.error(ResultCode.SERVER_ERROR.getCode(), ResultCode.SERVER_ERROR.getMessage());
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.reader.TextReader;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -26,11 +27,28 @@ public class KnowledgeBaseService {
     @Resource
     private EmbeddingModel embeddingModel;
 
+    @Value("${spring.ai.dashscope.api-key:}")
+    private String dashScopeApiKey;
+
+    /**
+     * 是否配置了可用的 DashScope Embedding API Key（RAG 检索依赖它）。
+     * 未配置时跳过向量库加载与检索，业务侧（简历评估/出题等）直接降级使用默认对话模型。
+     */
+    public boolean isEmbeddingConfigured() {
+        return dashScopeApiKey != null
+                && !dashScopeApiKey.isBlank()
+                && !dashScopeApiKey.startsWith("your-");
+    }
+
     /**
      * 应用启动时加载知识库
      */
     @PostConstruct
     public void initKnowledgeBase() {
+        if (!isEmbeddingConfigured()) {
+            log.warn("未配置 DashScope Embedding API Key，跳过知识库向量加载；RAG 检索将降级为空上下文");
+            return;
+        }
         log.info("开始加载知识库...");
 
         try {
@@ -94,9 +112,31 @@ public class KnowledgeBaseService {
     }
 
     /**
+     * 通用语义检索，供 Agent 工具按自然语言查询知识库。
+     */
+    public List<Document> search(String query, int topK) {
+        if (!isEmbeddingConfigured()) {
+            throw new IllegalStateException("Embedding API Key 未配置，跳过知识库检索");
+        }
+        if (query == null || query.isBlank()) {
+            return List.of();
+        }
+        int safeTopK = Math.min(Math.max(topK, 1), 10);
+        return vectorStore.similaritySearch(
+                org.springframework.ai.vectorstore.SearchRequest.builder()
+                        .query(query)
+                        .topK(safeTopK)
+                        .build()
+        );
+    }
+
+    /**
      * 根据技能方向检索 JD
      */
     public List<Document> searchJdBySkill(String skillId, int topK) {
+        if (!isEmbeddingConfigured()) {
+            throw new IllegalStateException("Embedding API Key 未配置，跳过知识库检索");
+        }
         log.info("检索 JD，skillId={}, topK={}", skillId, topK);
 
         String query = switch (skillId) {
@@ -118,6 +158,9 @@ public class KnowledgeBaseService {
      * 根据技能方向和难度检索面试题
      */
     public List<Document> searchQuestionsBySkillAndDifficulty(String skillId, String difficulty, int topK) {
+        if (!isEmbeddingConfigured()) {
+            throw new IllegalStateException("Embedding API Key 未配置，跳过知识库检索");
+        }
         log.info("检索面试题，skillId={}, difficulty={}, topK={}", skillId, difficulty, topK);
 
         String query = switch (skillId) {

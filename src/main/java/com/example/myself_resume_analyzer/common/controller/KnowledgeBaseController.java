@@ -1,6 +1,7 @@
 package com.example.myself_resume_analyzer.common.controller;
 
 import com.example.myself_resume_analyzer.common.Result.Result;
+import com.example.myself_resume_analyzer.common.Result.ResultCode;
 import com.example.myself_resume_analyzer.common.service.KnowledgeBaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -96,10 +97,16 @@ public class KnowledgeBaseController {
         log.info("知识库搜索: skillId={}, type={}, topK={}", skillId, type, topK);
 
         List<Document> docs;
-        if ("questions".equals(type)) {
-            docs = knowledgeBaseService.searchQuestionsBySkillAndDifficulty(skillId, "junior", topK);
-        } else {
-            docs = knowledgeBaseService.searchJdBySkill(skillId, topK);
+        try {
+            if ("questions".equals(type)) {
+                docs = knowledgeBaseService.searchQuestionsBySkillAndDifficulty(skillId, "junior", topK);
+            } else {
+                docs = knowledgeBaseService.searchJdBySkill(skillId, topK);
+            }
+        } catch (Exception e) {
+            log.warn("知识库搜索失败（Embedding/向量检索不可用）: skillId={}, type={}, reason={}",
+                    skillId, type, e.getMessage());
+            return Result.error(ResultCode.AI_UPSTREAM_ERROR.getCode(), "知识库检索暂时不可用，请稍后重试");
         }
 
         List<Map<String, Object>> results = new ArrayList<>();

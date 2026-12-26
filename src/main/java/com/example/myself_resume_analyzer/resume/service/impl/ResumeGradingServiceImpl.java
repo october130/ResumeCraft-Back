@@ -59,12 +59,21 @@ public class ResumeGradingServiceImpl implements ResumeGradingService {
      */
     private String callAI(String resumeText) throws Exception {
         // 1. RAG 检索：根据简历内容检索相关 JD
-        List<Document> jdDocs = knowledgeBaseService.searchJdBySkill("java-backend", 2);
+        // Embedding/向量检索不可用时降级为不携带 JD 上下文继续评分
+        List<Document> jdDocs = List.of();
+        try {
+            jdDocs = knowledgeBaseService.searchJdBySkill("java-backend", 2);
+            if (jdDocs == null) {
+                jdDocs = List.of();
+            }
+            log.info("RAG 检索到 {} 个 JD 文档", jdDocs.size());
+        } catch (Exception e) {
+            log.warn("RAG 检索 JD 失败，降级为不使用 JD 上下文继续简历评分: reason={}", e.getMessage());
+        }
         StringBuilder jdContext = new StringBuilder();
         for (Document doc : jdDocs) {
             jdContext.append(doc.getText()).append("\n\n");
         }
-        log.info("RAG 检索到 {} 个 JD 文档", jdDocs.size());
 
         // 2. 读取 system prompt
         String systemPrompt = new String(

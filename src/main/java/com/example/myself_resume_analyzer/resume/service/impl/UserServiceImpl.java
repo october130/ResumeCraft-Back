@@ -105,20 +105,8 @@ public class UserServiceImpl implements UserService {
 
         String rawPassword = loginRequest.getPassword();
         String storedPassword = user.getPassword();
-        boolean matches;
-
-        if (storedPassword != null && storedPassword.startsWith("$2")) {
-            // 已加密：走 BCrypt
-            matches = encoder.matches(rawPassword, storedPassword);
-        } else {
-            // 旧数据：先按明文比对，成功后升级为 BCrypt
-            matches = rawPassword.equals(storedPassword);
-            if (matches) {
-                user.setPassword(encoder.encode(rawPassword));
-                userMapper.updateById(user);
-                log.info("用户 {} 的密码已升级为 BCrypt", user.getId());
-            }
-        }
+        boolean matches = storedPassword != null && storedPassword.startsWith("$2")
+                && encoder.matches(rawPassword, storedPassword);
 
         if (!matches) {
             loginLogRecorder.recordFailure(user.getId(), user.getPhone(), deviceInfo,

@@ -17,11 +17,11 @@ import java.util.List;
 public interface SessionService {
     Result<SessionVO> createSession(CreateInterviewRequestDTO request, Long userId);
 
-    Result<SubmitAnswerResponseVO> submitAnswer(SubmitAnswerRequestDTO submitAnswerRequest);
+    Result<SubmitAnswerResponseVO> submitAnswer(SubmitAnswerRequestDTO submitAnswerRequest, Long userId);
 
     Result<List<ListItemVO>> listSessions(Long userId);
 
-    Result<InterviewDetailVO> getInterviewDetail(String sessionId);
+    Result<InterviewDetailVO> getInterviewDetail(String sessionId, Long userId);
 
-    Result deleteSession(String sessionId);
+    Result deleteSession(String sessionId, Long userId);
 }

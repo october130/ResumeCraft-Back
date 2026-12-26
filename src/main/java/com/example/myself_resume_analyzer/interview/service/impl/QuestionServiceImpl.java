@@ -52,13 +52,23 @@ public class QuestionServiceImpl implements QuestionService {
 
     private String aiGenerateQuestion(CreateInterviewRequestDTO request) throws IOException {
         // 1. RAG 检索：根据技能方向和难度检索面试题题库
-        List<Document> questionDocs = knowledgeBaseService.searchQuestionsBySkillAndDifficulty(
-                request.getSkillId(), request.getDifficulty(), 3);
+        // Embedding/向量检索不可用时降级为无题库上下文，不阻断出题与创建面试
+        List<Document> questionDocs = List.of();
+        try {
+            questionDocs = knowledgeBaseService.searchQuestionsBySkillAndDifficulty(
+                    request.getSkillId(), request.getDifficulty(), 3);
+            if (questionDocs == null) {
+                questionDocs = List.of();
+            }
+            log.info("RAG 检索到 {} 个面试题文档", questionDocs.size());
+        } catch (Exception e) {
+            log.warn("RAG 检索面试题失败，降级为不使用题库上下文继续出题: skillId={}, difficulty={}, reason={}",
+                    request.getSkillId(), request.getDifficulty(), e.getMessage());
+        }
         StringBuilder questionsContext = new StringBuilder();
         for (Document doc : questionDocs) {
             questionsContext.append(doc.getText()).append("\n\n");
         }
-        log.info("RAG 检索到 {} 个面试题文档", questionDocs.size());
 
         // 2. 读取 system prompt
         String systemPrompt = new String(
